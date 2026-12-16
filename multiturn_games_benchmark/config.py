@@ -7,6 +7,24 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional
 
 
+DEFAULT_API_KEY_ENV = 'api_key_env'
+
+
+def api_key_env_name(model_config: Dict[str, Any]) -> str:
+    """Name of the environment variable holding this model's API key.
+
+    A model entry may set ``"api_key_env": "OPENROUTER_API_KEY"`` to read its
+    key from that variable. Without it, the literal variable ``api_key_env``
+    is used, as before.
+    """
+    return model_config.get('api_key_env') or DEFAULT_API_KEY_ENV
+
+
+def resolve_api_key(model_config: Dict[str, Any]) -> Optional[str]:
+    """Return the API key for a model entry, or None when it is not set."""
+    return os.getenv(api_key_env_name(model_config))
+
+
 class Config:
     """Configuration manager for the benchmark"""
     
@@ -72,9 +90,10 @@ class Config:
                 )
         
         # Check if API key is available in environment
-        if not os.getenv('api_key_env'):
+        if not resolve_api_key(config):
             raise ValueError(
-                f"API key not found in environment variable: {'api_key_env'}. "
+                f"API key for model '{model_name}' not found in environment "
+                f"variable: {api_key_env_name(config)}. "
                 f"Please set it before running the benchmark."
             )
         

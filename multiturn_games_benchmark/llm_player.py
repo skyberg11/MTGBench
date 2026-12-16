@@ -8,6 +8,7 @@ from typing import List, Dict, Any
 from openai import OpenAI
 from openai.types.responses.response import Response
 
+from .config import api_key_env_name, resolve_api_key
 from .constants import strip_cot_reminders_from_history
 
 
@@ -21,14 +22,18 @@ class LLMPlayer:
         """
         self.model_config = model_config
 
-        api_key = os.getenv('api_key_env')
+        api_key = resolve_api_key(model_config)
         self.api_key = api_key
 
         if not api_key:
-            raise ValueError(f"API key not found in environment variable api_key_env")
+            raise ValueError(
+                f"API key not found in environment variable {api_key_env_name(model_config)}"
+            )
 
         endpoint = model_config.get('endpoint')
-        http_client = httpx.Client(verify=False)
+        # TLS verification is on by default; an endpoint with a self-signed
+        # certificate can opt out with "verify_ssl": false in models.json.
+        http_client = httpx.Client(verify=model_config.get('verify_ssl', True))
         self.client = OpenAI(
             api_key=api_key,
             base_url=endpoint,
@@ -117,7 +122,7 @@ class LLMPlayer:
                     f"(attempt {attempt}/{MAX_ATTEMPTS}): {e}"
                 )
 
-                if attempt < MAX_ATTEMPTS + 1:
+                if attempt < MAX_ATTEMPTS:
                     sleep_time = random.randint(5, 20)
                     time.sleep(sleep_time)
 

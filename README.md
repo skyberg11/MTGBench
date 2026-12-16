@@ -105,6 +105,20 @@ export INPUT_SCRIPT_PATH="$(pwd)"
 ```
 
 The environment-variable name `api_key_env` is literal and case-sensitive.
+A model entry can read its key from another variable by naming it in its own
+`api_key_env` field, which lets a player and a verifier use different
+providers:
+
+```json
+"my-player": {
+  "endpoint": "https://api.example.com/v1",
+  "model_name": "example-model",
+  "api_key_env": "EXAMPLE_API_KEY"
+}
+```
+
+TLS certificates are verified. For an endpoint with a self-signed certificate,
+add `"verify_ssl": false` to its entry.
 `INPUT_SCRIPT_PATH` locates `models.json` and defaults to the current directory. Dataset paths are supplied independently with `--table-path`.
 
 ## Quickstart
