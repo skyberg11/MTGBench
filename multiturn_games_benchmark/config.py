@@ -62,7 +62,15 @@ class Config:
             True if valid, raises exception otherwise
         """
         config = self.get_model_config(model_name)
-        
+
+        # Claude Code runs under the user's Claude login: no endpoint or key.
+        if config.get('backend') == 'claude-code':
+            if 'model_name' not in config:
+                raise ValueError(
+                    f"Model '{model_name}' config missing required field: model_name"
+                )
+            return True
+
         # Check required fields
         required_fields = ['endpoint', 'model_name']
         for field in required_fields:

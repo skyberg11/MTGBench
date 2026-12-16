@@ -253,6 +253,29 @@ on other games. Setting `--enable_nei true` allows the model to request another
 feature by answering `nei`. The reported benchmark configuration uses
 `--enable_nei false`.
 
+### Claude Code backend
+
+A player can run inside [Claude Code](https://code.claude.com/docs) instead of
+an OpenAI-compatible endpoint, to measure a model within that harness under
+your own Claude login. Add an entry with `"backend": "claude-code"`:
+
+```json
+"opus-claude-code-medium": {
+  "backend": "claude-code",
+  "model_name": "claude-opus-5-5",
+  "effort": "medium"
+}
+```
+
+and run any game with `--model opus-claude-code-medium`. It needs the
+`claude` CLI on `PATH` and no API key. Each episode is one headless Claude Code
+session (`claude -p`, resumed on every turn), with built-in tools, MCP servers
+and user customizations turned off and an empty working directory, so the
+model cannot read the datasets. Optional fields: `workdir`, `timeout` (seconds
+per turn) and `extra_args`. Verifiers still use an API endpoint. Scores from
+this backend include Claude Code's own system prompt and are not directly
+comparable with API runs; report them as a separate configuration.
+
 ## Outputs
 
 By default, each run writes a timestamped JSON file under `results/`. Set
