@@ -35,8 +35,7 @@ MTGBench evaluates language models in seven multi-turn games in English and Russ
 - A RuWordNet database for Russian Wordle
 
 The commands below assume a cloned repository. The Python wheel contains the
-code, command-line entry point, default model configuration, and runtime prompt
-templates, but it intentionally does not bundle the full benchmark datasets or
+code, command-line entry point and runtime prompt templates, but it intentionally does not bundle the full benchmark datasets or
 published result files.
 
 ## Installation
