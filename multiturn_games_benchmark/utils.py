@@ -56,21 +56,17 @@ def load_word_list(table):
     return words
 
 
-_CITY_NAME_SEPARATOR = re.compile(r"\s+[/-]\s+")
+def _city_entry(row):
+    """The indexed city name, or (name, raw OSM name) when the raw name differs.
 
-
-def _city_names(row):
-    """Every name a city can be answered with.
-
-    OSM stores multilingual names in one field ("Udine / Udin", "Bolzano - Bozen").
-    The "city" column merges them into one string, so each part is added as well.
+    The judge reads extra accepted spellings from the raw name ("Udine / Udin" is
+    indexed as "Udine Udin"). One entry per row keeps the list length, and so
+    seeded sampling, unchanged.
     """
-    names = [row["city"]]
     original = row.get("original")
-    if original:
-        names.append(original)
-        names.extend(part for part in _CITY_NAME_SEPARATOR.split(original) if part)
-    return names
+    if original and original != row["city"]:
+        return row["city"], original
+    return row["city"]
 
 
 def load_cities_list(table, all_cities_table, allowed_cities_table):
@@ -80,7 +76,7 @@ def load_cities_list(table, all_cities_table, allowed_cities_table):
     with open(table, "r", encoding="utf-8") as f:
         cities = [json.loads(line)["city"] for line in f]
     with open(all_cities_table, 'r', encoding='utf-8') as f:
-        all_cities = [name for line in f for name in _city_names(json.loads(line))]
+        all_cities = [_city_entry(json.loads(line)) for line in f]
     with open(allowed_cities_table, 'r', encoding='utf-8') as f:
         allowed_cities = [json.loads(line)["city"] for line in f]
     return cities, all_cities, allowed_cities
