@@ -55,7 +55,7 @@ def score_run(path, baselines, language, *, resamples=10000, seed=42):
     game = GAME_TYPES.get(game_type)
     if game is None:
         raise ValueError(f"{path}: unknown game_type {game_type!r}")
-    scores, wins, invalid, incomplete = [], [], 0, 0
+    scores, wins, languages, incomplete = [], [], set(), 0
     for g in run["games"]:
         # Same rule as load_results: only finished episodes are scored. The
         # 20 Features runner leaves exhausted games in_progress.
@@ -71,6 +71,8 @@ def score_run(path, baselines, language, *, resamples=10000, seed=42):
         if g_meta.get("error") or (g.get("status") not in {"won", "lost"} and not exhausted):
             incomplete += 1
             continue
+        if not exhausted and (g.get("status") == "won") != bool(g.get("won")):
+            raise ValueError(f"episode {g.get('game_id')}: status {g.get('status')!r} but won={g.get('won')!r}")
         target = g.get("target") or ""
         episode = {
             "game": game,
@@ -84,19 +86,22 @@ def score_run(path, baselines, language, *, resamples=10000, seed=42):
         }
         try:
             scores.append(score_episode(episode, baselines))
-        except ValueError:
-            invalid += 1
-            continue
+        except ValueError as e:
+            # Like load_results, fail instead of skipping: dropping only the
+            # episodes without a baseline (won games on a custom word list)
+            # would bias both the score and the win rate.
+            raise ValueError(f"episode {g.get('game_id')} cannot be scored: {e}") from e
         wins.append(1.0 if g["won"] else 0.0)
+        languages.add(episode["language"])
     if not scores:
-        raise ValueError(f"no scorable episodes ({incomplete} incomplete, {invalid} unscorable)")
+        raise ValueError(f"no finished episodes ({incomplete} incomplete)")
     score, win_rate = _mean_ci(scores, wins, resamples=resamples, seed=seed)
     return {
         "file": str(path),
         "model": meta.get("model_name") or run["statistics"].get("model_name"),
         "game": game,
+        "language": ",".join(sorted(languages)),
         "n": len(scores),
-        "unscorable": invalid,
         "incomplete": incomplete,
         "score": score,
         "win_rate": win_rate,
@@ -130,8 +135,8 @@ def main():
     baselines = load_baselines(args.repo_root.resolve())
     print_table = not args.json
     if print_table:
-        print("| Model | Game | N | Score [95% CI] | Win rate [95% CI] | File |")
-        print("| --- | --- | --- | --- | --- | --- |")
+        print("| Model | Game | Language | N | Score [95% CI] | Win rate [95% CI] | File |")
+        print("| --- | --- | --- | --- | --- | --- | --- |")
     failed = False
     for path in args.files:
         try:
@@ -146,12 +151,9 @@ def main():
             print(json.dumps(row, ensure_ascii=False))
             continue
         s, w = row["score"], row["win_rate"]
-        skipped = [
-            f"{row[k]} {k}" for k in ("incomplete", "unscorable") if row[k]
-        ]
-        n = f"{row['n']}" + (f" ({', '.join(skipped)})" if skipped else "")
+        n = f"{row['n']}" + (f" ({row['incomplete']} incomplete)" if row["incomplete"] else "")
         print(
-            f"| {row['model']} | {row['game']} | {n} "
+            f"| {row['model']} | {row['game']} | {row['language']} | {n} "
             f"| {s[0]:.3f} [{s[1]:.3f}, {s[2]:.3f}] "
             f"| {w[0]:.3f} [{w[1]:.3f}, {w[2]:.3f}] | {path.name} |"
         )

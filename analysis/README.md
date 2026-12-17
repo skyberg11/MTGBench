@@ -17,7 +17,7 @@ To score the JSON that a local `mtgbench` run writes, with the same formulas:
 python -m analysis.score_run results/<run>.json --language en
 ```
 
-It prints a Markdown row per file with the mean score and win rate and 95% percentile-bootstrap intervals, computed as in `outputs/tables/summary.md`. Pass `--json` for machine-readable output. The `--language` flag is used when the episodes do not record their language; Wheel of Fortune targets in Cyrillic are always scored as Russian. Episodes that stopped on an error are skipped as incomplete.
+It prints a Markdown row per file with the mean score and win rate and 95% percentile-bootstrap intervals, computed as in `outputs/tables/summary.md`. Pass `--json` for machine-readable output. The `--language` flag is used when the episodes do not record their language; Wheel of Fortune targets in Cyrillic are always scored as Russian. Episodes that stopped on an error are skipped as incomplete. A file fails if an episode cannot be scored, for example a won Wordle target without a baseline.
 
 ## Scores and data
 
