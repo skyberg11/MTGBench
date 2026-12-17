@@ -10,10 +10,12 @@ can be compared with the summary table without converting its output first.
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
-from .aggregate import bca_mean_ci
+import numpy as np
+
 from .load_results import load_baselines
 from .scoring import score_episode
 
@@ -29,9 +31,27 @@ GAME_TYPES = {
 }
 
 
+def _mean_ci(scores, wins, *, resamples, seed):
+    """Means with 95% percentile-bootstrap intervals, resampled as aggregate() does."""
+    values = np.array([scores, wins], dtype=float).T
+    rng = np.random.default_rng(seed)
+    draws = np.empty((resamples, 2))
+    for start in range(0, resamples, 1000):
+        stop = min(start + 1000, resamples)
+        draws[start:stop] = values[
+            rng.integers(0, len(values), (stop - start, len(values)))
+        ].mean(axis=1)
+    low, high = np.quantile(draws, [0.025, 0.975], axis=0)
+    mean = values.mean(axis=0)
+    return tuple(tuple(float(x) for x in (mean[i], low[i], high[i])) for i in (0, 1))
+
+
 def score_run(path, baselines, language, *, resamples=10000, seed=42):
     run = json.loads(Path(path).read_text(encoding="utf-8"))
-    game_type = run.get("metadata", {}).get("game_type") or run["statistics"]["game_type"]
+    if not isinstance(run, dict) or not isinstance(run.get("games"), list):
+        raise ValueError("not an mtgbench result file")
+    meta = run.get("metadata") or {}
+    game_type = meta.get("game_type") or run["statistics"]["game_type"]
     game = GAME_TYPES.get(game_type)
     if game is None:
         raise ValueError(f"{path}: unknown game_type {game_type!r}")
@@ -45,15 +65,22 @@ def score_run(path, baselines, language, *, resamples=10000, seed=42):
             and g["total_moves"] == 20
             and not g["won"]
         )
-        if g.get("status") not in {"won", "lost"} and not exhausted:
+        g_meta = g.get("metadata") or {}
+        # An episode that stopped on an exception is incomplete whatever its
+        # status says (20 Questions reports a crashed episode as won).
+        if g_meta.get("error") or (g.get("status") not in {"won", "lost"} and not exhausted):
             incomplete += 1
             continue
+        target = g.get("target") or ""
         episode = {
             "game": game,
             "turns": g["total_moves"],
             "won": g["won"],
-            "language": (g.get("metadata") or {}).get("language", language),
-            "target": g.get("target") or "",
+            # Wheel of Fortune does not record its language; a Cyrillic target
+            # is Russian whatever --language says.
+            "language": g_meta.get("language")
+            or ("ru" if re.search("[а-яё]", target, re.IGNORECASE) else language),
+            "target": target,
         }
         try:
             scores.append(score_episode(episode, baselines))
@@ -63,9 +90,7 @@ def score_run(path, baselines, language, *, resamples=10000, seed=42):
         wins.append(1.0 if g["won"] else 0.0)
     if not scores:
         raise ValueError(f"no scorable episodes ({incomplete} incomplete, {invalid} unscorable)")
-    score = bca_mean_ci(scores, resamples=resamples, seed=seed)
-    win_rate = bca_mean_ci(wins, resamples=resamples, seed=seed)
-    meta = run.get("metadata", {})
+    score, win_rate = _mean_ci(scores, wins, resamples=resamples, seed=seed)
     return {
         "file": str(path),
         "model": meta.get("model_name") or run["statistics"].get("model_name"),
@@ -99,6 +124,8 @@ def main():
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--json", action="store_true", help="Print one JSON object per file")
     args = parser.parse_args()
+    if args.resamples < 1:
+        parser.error("--resamples must be positive")
 
     baselines = load_baselines(args.repo_root.resolve())
     print_table = not args.json
@@ -111,7 +138,7 @@ def main():
             row = score_run(
                 path, baselines, args.language, resamples=args.resamples, seed=args.seed
             )
-        except (ValueError, KeyError, json.JSONDecodeError) as e:
+        except (OSError, ValueError, KeyError, TypeError) as e:
             print(f"error: {path}: {e}", file=sys.stderr)
             failed = True
             continue
