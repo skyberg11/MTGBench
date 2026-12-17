@@ -12,7 +12,7 @@ import pickle
 # import truststore
 # truststore.inject_into_ssl()
 
-from multiturn_games_benchmark.benchmark import GameBenchmark
+from multiturn_games_benchmark.benchmark import ERRORED_GAMES, GameBenchmark
 from multiturn_games_benchmark.config import Config
 from multiturn_games_benchmark.games.cities_game import CitiesGame
 from multiturn_games_benchmark.games.danetki_game import DanetkaGame
@@ -539,6 +539,7 @@ def run_alias_benchmark(args, config: Config):
 
 def main():
     """Main entry point"""
+    ERRORED_GAMES.clear()
     args = parse_args()
 
     # Load configuration
@@ -586,6 +587,14 @@ def main():
     print(f"Prompt tokens: {prompt_tokens}")
     print(f"Completion tokens: {completion_tokens}")
     print(f"COST (usd): {cost}")
+
+    if ERRORED_GAMES:
+        print(
+            f"\nERROR: {len(ERRORED_GAMES)} games stopped on an error "
+            f"(see 'error' in each game's metadata): {', '.join(ERRORED_GAMES)}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
 
 if __name__ == '__main__':

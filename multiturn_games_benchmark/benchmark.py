@@ -8,10 +8,13 @@ from pathlib import Path
 from typing import List, Dict, Any, Optional
 from datetime import datetime
 
-from .base_game import BaseGame, GameResult
+from .base_game import BaseGame, GameResult, GameStatus
 from .llm_player import LLMPlayer
 from .statistics import StatisticsCollector, BenchmarkStatistics
 
+# Game ids whose episode stopped on an exception (API failure, parser crash,
+# missing resource) in this process. main() checks it to exit non-zero.
+ERRORED_GAMES: List[str] = []
 
 
 class SetEncoder(json.JSONEncoder):
@@ -67,6 +70,7 @@ class GameBenchmark:
 
         # Game loop
         supports_retry = hasattr(game, 'should_retry_response')
+        error = None
 
         while not game.is_game_over() and game.has_attempts_left():
             retry_count = 0
@@ -92,10 +96,19 @@ class GameBenchmark:
             except Exception as e:
                 print(f"\nError during game: {e}")
                 traceback.print_exc()
+                error = f"{type(e).__name__}: {e}"
                 break
 
         # Get game result
         result = game.get_result()
+        if error is not None:
+            # Some games report an unfinished episode as won (20 Questions wins
+            # when no contradiction was found), so mark it in_progress, which the
+            # analysis excludes as incomplete, and record why it stopped.
+            result.status = GameStatus.IN_PROGRESS
+            result.won = False
+            result.metadata = {**(result.metadata or {}), "error": error}
+            ERRORED_GAMES.append(game.game_id)
         result.initial_prompt = self.player.messages[0]['content']
         result.duration_seconds = time.time() - start_time
         print(f"\nGame finished:")
@@ -155,6 +168,13 @@ class GameBenchmark:
             self.game_type
         )
         StatisticsCollector.print_statistics(stats, verbose=True)
+
+        errored = [r.game_id for r in results if (r.metadata or {}).get("error")]
+        if errored:
+            print(
+                f"\nWARNING: {len(errored)} of {len(results)} games stopped on an error "
+                f"and are counted as not won in the statistics above: {', '.join(errored)}"
+            )
 
         if save_results:
             self._save_results(results, stats)
