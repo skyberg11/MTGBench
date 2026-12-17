@@ -56,6 +56,23 @@ def load_word_list(table):
     return words
 
 
+_CITY_NAME_SEPARATOR = re.compile(r"\s+[/-]\s+")
+
+
+def _city_names(row):
+    """Every name a city can be answered with.
+
+    OSM stores multilingual names in one field ("Udine / Udin", "Bolzano - Bozen").
+    The "city" column merges them into one string, so each part is added as well.
+    """
+    names = [row["city"]]
+    original = row.get("original")
+    if original:
+        names.append(original)
+        names.extend(part for part in _CITY_NAME_SEPARATOR.split(original) if part)
+    return names
+
+
 def load_cities_list(table, all_cities_table, allowed_cities_table):
     """
     Load cities from YT table
@@ -63,7 +80,7 @@ def load_cities_list(table, all_cities_table, allowed_cities_table):
     with open(table, "r", encoding="utf-8") as f:
         cities = [json.loads(line)["city"] for line in f]
     with open(all_cities_table, 'r', encoding='utf-8') as f:
-        all_cities = [json.loads(line)["city"] for line in f]
+        all_cities = [name for line in f for name in _city_names(json.loads(line))]
     with open(allowed_cities_table, 'r', encoding='utf-8') as f:
         allowed_cities = [json.loads(line)["city"] for line in f]
     return cities, all_cities, allowed_cities

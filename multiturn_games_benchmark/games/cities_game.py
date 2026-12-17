@@ -13,7 +13,17 @@ from ..constants import CitiesPromptsGenerator, CitiesTextConstants
 from .reasoning_utils import extract_reasoning_and_answer, strip_reasoning_for_context
 
 
+# Latin letters that NFKD does not decompose. Without this map they become spaces,
+# so "Wrocław" is stored as "wroc aw" and the answer "Wroclaw" is rejected.
+_LATIN_FOLD = str.maketrans({
+    "ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "ß": "ss", "ẞ": "SS", "ı": "i",
+    "đ": "d", "Đ": "D", "ð": "d", "Ð": "D", "æ": "ae", "Æ": "AE",
+    "œ": "oe", "Œ": "OE", "þ": "th", "Þ": "TH", "ħ": "h", "Ħ": "H",
+})
+
+
 def _to_ascii_safe(text: str) -> str:
+    text = text.translate(_LATIN_FOLD)
     result = []
     for char in text:
         if re.match(r"[а-яА-ЯёЁ]", char):
