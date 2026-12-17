@@ -9,7 +9,7 @@ from typing import List, Dict, Any, Optional
 from datetime import datetime
 
 from .base_game import BaseGame, GameResult
-from .llm_player import LLMPlayer
+from .claude_code_player import create_player
 from .statistics import StatisticsCollector, BenchmarkStatistics
 
 
@@ -38,7 +38,7 @@ class GameBenchmark:
         self.model_name = model_config['model_name']
 
         # Initialize LLM player
-        self.player = LLMPlayer(model_config)
+        self.player = create_player(model_config)
     
     def run_single_game(self, game: BaseGame, max_attempts: Optional[int] = None) -> GameResult:
         """
