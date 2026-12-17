@@ -117,7 +117,7 @@ providers:
 }
 ```
 
-TLS certificates are verified. For an endpoint with a self-signed certificate,
+TLS certificates are verified (earlier versions skipped this check). For an endpoint with a self-signed or private-CA certificate,
 add `"verify_ssl": false` to its entry.
 
 `INPUT_SCRIPT_PATH` locates `models.json` and defaults to the current directory. Dataset paths are supplied independently with `--table-path`.

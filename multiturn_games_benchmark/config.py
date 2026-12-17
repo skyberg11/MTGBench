@@ -89,6 +89,14 @@ class Config:
                     f"Model '{model_name}' config missing required field: {field}"
                 )
         
+        key_env = config.get('api_key_env')
+        if key_env is not None and not (isinstance(key_env, str) and key_env):
+            raise ValueError(
+                f"Model '{model_name}': api_key_env must be a non-empty variable name"
+            )
+        if not isinstance(config.get('verify_ssl', True), bool):
+            raise ValueError(f"Model '{model_name}': verify_ssl must be true or false")
+
         # Check if API key is available in environment
         if not resolve_api_key(config):
             raise ValueError(
