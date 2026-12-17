@@ -272,7 +272,9 @@ and run any game with `--model opus-claude-code-medium`. It needs the
 session (`claude -p`, resumed on every turn), with built-in tools, MCP servers
 and user customizations turned off and an empty working directory, so the
 model cannot read the datasets. Optional fields: `workdir`, `timeout` (seconds
-per turn) and `extra_args`. Verifiers still use an API endpoint. Scores from
+per turn) and `extra_args`. The session keeps the model's full earlier replies,
+so with `--CoT` it sees its own past reasoning, which API players strip from the
+history. A `claude-code` entry cannot be a `--verifier`. Scores from
 this backend include Claude Code's own system prompt and are not directly
 comparable with API runs; report them as a separate configuration.
 

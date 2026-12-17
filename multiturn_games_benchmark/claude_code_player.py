@@ -24,8 +24,13 @@ Built-in tools, MCP servers and user customizations are turned off, and the
 session runs in an empty directory, so the model cannot read the datasets or
 search the web for answers. Results from this backend measure the model
 inside Claude Code and are not directly comparable with API runs.
+
+The resumed session keeps the model's full earlier replies, so with --CoT the
+model sees its own past reasoning, which API players have stripped from the
+history. The backend is for players only; verifiers need an API endpoint.
 """
 
+import atexit
 import json
 import os
 import shutil
@@ -53,7 +58,10 @@ class ClaudeCodePlayer(LLMPlayer):
         self.completion_tokens = 0
         self.prompt_tokens = 0
         self.price = 0
-        self.workdir = model_config.get("workdir") or tempfile.mkdtemp(prefix="mtgbench-claude-code-")
+        self.workdir = model_config.get("workdir")
+        if not self.workdir:
+            self.workdir = tempfile.mkdtemp(prefix="mtgbench-claude-code-")
+            atexit.register(shutil.rmtree, self.workdir, ignore_errors=True)
         os.makedirs(self.workdir, exist_ok=True)
         self._session_id = None
         self._session_len = 0
@@ -61,10 +69,12 @@ class ClaudeCodePlayer(LLMPlayer):
     def initialize_player_with_prompts(self, system_prompt: str, initial_user_message: str):
         super().initialize_player_with_prompts(system_prompt, initial_user_message)
         self._session_id = None
+        self._session_len = 0
 
     def reset(self):
         super().reset()
         self._session_id = None
+        self._session_len = 0
 
     def _pending_user_text(self) -> str:
         """User messages after the last assistant turn, which the session has not seen."""
@@ -117,14 +127,13 @@ class ClaudeCodePlayer(LLMPlayer):
         try:
             out = json.loads(proc.stdout)
         except json.JSONDecodeError:
+            out = None
+        if not isinstance(out, dict):
             raise ValueError(
                 f"claude -p exited with {proc.returncode}: {proc.stderr[-500:] or proc.stdout[-500:]}"
             )
-        if out.get("is_error"):
-            raise ValueError(f"claude -p error: {str(out.get('result'))[:500]}")
-
-        self._session_id = out.get("session_id") or session_id
-        self._session_len = len(self.messages) + 1
+        if out.get("is_error") or proc.returncode != 0:
+            raise ValueError(f"claude -p error (exit {proc.returncode}): {str(out.get('result'))[:500]}")
 
         usage = out.get("usage") or {}
         self.prompt_tokens += (
@@ -140,7 +149,11 @@ class ClaudeCodePlayer(LLMPlayer):
 
         text = out.get("result")
         if self._is_empty_response(text):
+            # Session state stays as before this call, so the retry resends this
+            # turn in the same session (or starts the episode again on turn 1).
             raise ValueError("claude -p returned an empty result")
+        self._session_id = out.get("session_id") or session_id
+        self._session_len = len(self.messages)
         return str(text).strip()
 
 
