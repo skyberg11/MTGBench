@@ -56,6 +56,19 @@ def load_word_list(table):
     return words
 
 
+def _city_entry(row):
+    """The indexed city name, or (name, raw OSM name) when the raw name differs.
+
+    The judge reads extra accepted spellings from the raw name ("Udine / Udin" is
+    indexed as "Udine Udin"). One entry per row keeps the list length, and so
+    seeded sampling, unchanged.
+    """
+    original = row.get("original")
+    if original and original != row["city"]:
+        return row["city"], original
+    return row["city"]
+
+
 def load_cities_list(table, all_cities_table, allowed_cities_table):
     """
     Load cities from YT table
@@ -63,7 +76,7 @@ def load_cities_list(table, all_cities_table, allowed_cities_table):
     with open(table, "r", encoding="utf-8") as f:
         cities = [json.loads(line)["city"] for line in f]
     with open(all_cities_table, 'r', encoding='utf-8') as f:
-        all_cities = [json.loads(line)["city"] for line in f]
+        all_cities = [_city_entry(json.loads(line)) for line in f]
     with open(allowed_cities_table, 'r', encoding='utf-8') as f:
         allowed_cities = [json.loads(line)["city"] for line in f]
     return cities, all_cities, allowed_cities

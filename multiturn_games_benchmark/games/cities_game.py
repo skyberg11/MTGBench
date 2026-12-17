@@ -5,7 +5,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from ..prompts import load_prompt
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 from ..base_game import BaseGame, GameMove, GameResult, GameStatus
 from ..base_judge import BaseJudge
@@ -13,7 +13,33 @@ from ..constants import CitiesPromptsGenerator, CitiesTextConstants
 from .reasoning_utils import extract_reasoning_and_answer, strip_reasoning_for_context
 
 
+# Latin letters that NFKD does not decompose. Without this map they become spaces,
+# so "Wrocław" is stored as "wroc aw" and the answer "Wroclaw" is rejected.
+_LATIN_FOLD = str.maketrans({
+    "ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "ß": "ss", "ẞ": "SS", "ı": "i",
+    "đ": "d", "Đ": "D", "ð": "d", "Ð": "D", "æ": "ae", "Æ": "AE",
+    "œ": "oe", "Œ": "OE", "þ": "th", "Þ": "TH", "ħ": "h", "Ħ": "H",
+})
+
+
+# "Udine / Udin", "Bolzano - Bozen": OSM keeps several names in one field. Only the
+# spaced form separates names; "Sulzbach/Saar" names a river, "Куйган - яр" is one name.
+_CITY_NAME_SEPARATOR = re.compile(r"\s+[/-]\s+")
+
+
+def _city_aliases(original: str) -> List[str]:
+    """Extra spellings a city can be answered with, taken from its raw OSM name."""
+    aliases = []
+    if original.translate(_LATIN_FOLD) != original:
+        aliases.append(original)  # "Wrocław" is indexed as "Wroc aw"
+    parts = _CITY_NAME_SEPARATOR.split(original)
+    if len(parts) > 1:
+        aliases.extend(part for part in parts if part[:1].isupper())
+    return aliases
+
+
 def _to_ascii_safe(text: str) -> str:
+    text = text.translate(_LATIN_FOLD)
     result = []
     for char in text:
         if re.match(r"[а-яА-ЯёЁ]", char):
@@ -42,10 +68,28 @@ class CitiesState:
 class CitiesJudge(BaseJudge):
     """Script-based judge for Cities game."""
 
-    def __init__(self, cities_list: List[str], allowed_cities_list: List[str]):
+    def __init__(self, cities_list: List[Union[str, Tuple[str, str]]], allowed_cities_list: List[str]):
         super().__init__()
-        self.cities_normalized = {self._normalize_city(city): city for city in cities_list}
+        # Every accepted spelling -> the city's own normalized name, so one city
+        # cannot be played twice under two spellings ("Udine", then "Udin").
+        self.cities_normalized: Dict[str, str] = {}
+        aliases = []
+        for entry in cities_list:
+            city, original = entry if isinstance(entry, tuple) else (entry, None)
+            key = self._normalize_city(city)
+            self.cities_normalized[key] = key
+            if original:
+                aliases.extend((alias, key) for alias in _city_aliases(original))
+        for alias, key in aliases:
+            alias_key = self._normalize_city(alias)
+            if alias_key:  # a Greek or Arabic part normalizes to ""
+                self.cities_normalized.setdefault(alias_key, key)
         self.cities_queue = allowed_cities_list.copy()
+
+    def canonical_city(self, city: str) -> str:
+        """The key a city is tracked under in used_cities."""
+        normalized = self._normalize_city(city)
+        return self.cities_normalized.get(normalized, normalized)
 
     def _normalize_city(self, city: str) -> str:
         city_norm = _clean_city_name(city)
@@ -85,7 +129,7 @@ class CitiesJudge(BaseJudge):
         required_letter = required_letter.lower()
         for city in queue:
             city_normalized = self._normalize_city(city)
-            if city_normalized in used_cities:
+            if self.cities_normalized.get(city_normalized, city_normalized) in used_cities:
                 continue
             if city_normalized and city_normalized[0] == required_letter:
                 return city
@@ -100,7 +144,7 @@ class CitiesJudge(BaseJudge):
             return False, "invalid_format"
         if city not in self.cities_normalized:
             return False, "not_found"
-        if city in used_cities:
+        if self.cities_normalized[city] in used_cities:
             return False, "repeated"
         if required_letter and city[0] != required_letter.lower():
             return False, "wrong_letter"
@@ -113,7 +157,7 @@ class CitiesGame(BaseGame):
     def __init__(
         self,
         game_id: str,
-        cities_list: List[str],
+        cities_list: List[Union[str, Tuple[str, str]]],
         allowed_cities_list: List[str],
         start_city: str,
         max_attempts: int = 50,
@@ -145,7 +189,7 @@ class CitiesGame(BaseGame):
         self.prompt_template = load_prompt("word_chain", "prompt", language)
 
         self.state = CitiesState(
-            used_cities={self.judge._normalize_city(start_city)},
+            used_cities={self.judge.canonical_city(start_city)},
             current_letter=self.judge._get_last_letter(start_city),
             game_over=False,
             won=False,
@@ -239,7 +283,7 @@ class CitiesGame(BaseGame):
             self.moves.append(move)
             return move
 
-        self.state.used_cities.add(self.judge._normalize_city(guess))
+        self.state.used_cities.add(self.judge.canonical_city(guess))
 
         next_letter = self.judge._get_last_letter(guess)
         judge_city = self.judge.find_next_city(next_letter, self.state.used_cities)
@@ -252,7 +296,7 @@ class CitiesGame(BaseGame):
             feedback = self.prompt_generator.no_available_city_feedback_prompt(guess)
         else:
             self.state.last_opponent_city = judge_city
-            self.state.used_cities.add(self.judge._normalize_city(judge_city))
+            self.state.used_cities.add(self.judge.canonical_city(judge_city))
             self.state.current_letter = self.judge._get_last_letter(judge_city)
             metadata["opponent_city"] = judge_city
             metadata["next_letter"] = self.state.current_letter
