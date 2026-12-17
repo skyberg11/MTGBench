@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import List, Dict, Any, Optional
 from datetime import datetime
 
-from .base_game import BaseGame, GameResult
+from .base_game import BaseGame, GameResult, GameStatus
 from .llm_player import LLMPlayer
 from .statistics import StatisticsCollector, BenchmarkStatistics
 
@@ -102,8 +102,11 @@ class GameBenchmark:
         # Get game result
         result = game.get_result()
         if error is not None:
-            # The episode keeps its in_progress status, which the analysis
-            # excludes as incomplete; record why so it is not read as a loss.
+            # Some games report an unfinished episode as won (20 Questions wins
+            # when no contradiction was found), so mark it in_progress, which the
+            # analysis excludes as incomplete, and record why it stopped.
+            result.status = GameStatus.IN_PROGRESS
+            result.won = False
             result.metadata = {**(result.metadata or {}), "error": error}
             ERRORED_GAMES.append(game.game_id)
         result.initial_prompt = self.player.messages[0]['content']

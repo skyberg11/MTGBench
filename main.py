@@ -539,6 +539,7 @@ def run_alias_benchmark(args, config: Config):
 
 def main():
     """Main entry point"""
+    ERRORED_GAMES.clear()
     args = parse_args()
 
     # Load configuration
