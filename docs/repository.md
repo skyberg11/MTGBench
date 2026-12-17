@@ -2,7 +2,8 @@
 
 | Path | Purpose |
 | --- | --- |
-| `main.py` | `mtgbench` CLI, dataset selection and game construction |
+| `multiturn_games_benchmark/cli.py` | `mtgbench` CLI, dataset selection and game construction |
+| `main.py` | Shim for `python main.py`, same as `mtgbench` |
 | `models.json` | OpenAI-compatible player and verifier configurations |
 | `multiturn_games_benchmark/games/` | Game rules and evaluators |
 | `multiturn_games_benchmark/prompts/` | Runtime player and verifier templates; packaged with the code |
