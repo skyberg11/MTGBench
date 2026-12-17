@@ -28,6 +28,8 @@ inside Claude Code and are not directly comparable with API runs.
 The resumed session keeps the model's full earlier replies, so with --CoT the
 model sees its own past reasoning, which API players have stripped from the
 history. The backend is for players only; verifiers need an API endpoint.
+The claude process gets the parent environment without ANTHROPIC_API_KEY and
+api_key_env, so it uses the Claude login.
 """
 
 import atexit
@@ -50,6 +52,12 @@ class ClaudeCodePlayer(LLMPlayer):
         # Deliberately skips LLMPlayer.__init__: no API key or HTTP client.
         if shutil.which("claude") is None:
             raise ValueError("The claude CLI is not on PATH (needed for backend 'claude-code')")
+        extra_args = model_config.get("extra_args", [])
+        if not (isinstance(extra_args, list) and all(isinstance(a, str) for a in extra_args)):
+            raise ValueError("extra_args must be a list of strings")
+        timeout = model_config.get("timeout", 600)
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
+            raise ValueError("timeout must be a positive number of seconds")
         self.model_config = model_config
         self.model_name = model_config["model_name"]
         self.raw_responses = []
@@ -159,6 +167,9 @@ class ClaudeCodePlayer(LLMPlayer):
 
 def create_player(model_config: Dict[str, Any]) -> LLMPlayer:
     """Player for a models.json entry: Claude Code or an OpenAI-compatible endpoint."""
-    if model_config.get("backend") == BACKEND:
+    backend = model_config.get("backend")
+    if backend == BACKEND:
         return ClaudeCodePlayer(model_config)
+    if backend is not None:
+        raise ValueError(f"Unknown backend {backend!r}; use {BACKEND!r} or leave it out")
     return LLMPlayer(model_config)
